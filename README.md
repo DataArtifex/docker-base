@@ -13,7 +13,7 @@ This repository contains the configuration for the base Docker image used by the
 The Docker image is built using a multi-stage `Dockerfile`:
 
 1. **Builder Stage**: Builds and syncs the Python virtual environment using the [`uv`](https://github.com/astral-sh/uv) package manager. Dependencies are resolved from the `pyproject.toml` configuration.
-2. **Final Runtime Stage**: Installs the high-performance [`qsv`](https://github.com/dathere/qsv) command-line tool (for CSV data-wrangling) and other essential system utilities, and copies the compiled Python virtual environment from the builder stage.
+2. **Final Runtime Stage**: Installs the high-performance [`qsv`](https://github.com/dathere/qsv) command-line tool (from [`dartfx/qsv`](https://hub.docker.com/r/dartfx/qsv)) and other essential system utilities, and copies the compiled Python virtual environment from the builder stage.
 
 ## Package Dependencies
 
@@ -118,7 +118,7 @@ docker run --rm -it dartfx/base:latest /bin/bash
 A utility script `publish_image.sh` is provided to automate tagging and pushing the image to Docker Hub (or another container registry). By default, the script:
 1. Ensures the local image exists (builds it if not).
 2. Verifies the image locally using `./verify_image.sh` to make sure all checks pass.
-3. Extracts the version string from [pyproject.toml](file:///Users/pascal/Library/CloudStorage/Dropbox/git-dartfx/docker-base/pyproject.toml) (e.g. `0.1.0`).
+3. Extracts the version string from [pyproject.toml](pyproject.toml) (e.g. `0.3.0`).
 4. Tags the image with both `latest` and the version tag.
 5. Pushes the tagged images to the registry.
 
@@ -155,10 +155,13 @@ To push to an alternate registry (like GitHub Container Registry or AWS ECR):
 ```
 Options:
   -n, --namespace <name>   Docker Hub namespace/username (default: dartfx)
+  -q, --qsv-version <ver>  Explicit QSV version tag (e.g. 27.0.1) (default: latest)
+      --qsv-image <img>    Explicit QSV image (default: dartfx/qsv:staging or latest)
   -t, --tag <tag>          Additional custom tag to push
   -r, --registry <url>     Target container registry (default: docker.io)
   -p, --platform <plat>    Target platform (e.g. linux/amd64, linux/arm64) (default: linux/amd64,linux/arm64)
   -s, --skip-verification  Skip running verify_image.sh before pushing
+  --staging                Publish as staging tags ('staging' and '<version>-staging') instead of 'latest'
   -f, --rebuild, --force   Force a clean rebuild with --no-cache
   -h, --help               Show usage help
 ```
