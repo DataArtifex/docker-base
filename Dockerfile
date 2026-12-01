@@ -4,6 +4,8 @@ FROM ${QSV_IMAGE} AS qsv-source
 # --- Stage 1: Build & Sync Environment (Python Packages Only) ---
 FROM python:3.14-slim AS builder
 
+ARG TARGETARCH
+
 WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 COPY pyproject.toml ./
@@ -15,7 +17,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN uv venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-RUN uv pip install .
+
+# Live commit hash of @main git dependencies invalidates this layer whenever any upstream toolkit changes
+ARG TOOLKIT_REFS_HASH=""
+RUN --mount=type=cache,id=uv-cache-${TARGETARCH:-native},target=/root/.cache/uv \
+    echo "Syncing Python packages (toolkit refs: ${TOOLKIT_REFS_HASH:-unpinned})..." && \
+    uv pip install --refresh .
 
 # --- Stage 2: Final Published Core Runtime ---
 FROM python:3.14-slim
@@ -46,5 +53,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && /usr/local/bin/qsv --version \
     && rm -rf /var/lib/apt/lists/*
 
+# Metadata label placed at end so fingerprint updates never invalidate runtime layers
+ARG BUILD_FINGERPRINT="local"
+LABEL org.dartfx.build.fingerprint="${BUILD_FINGERPRINT}"
 
 # Clean environment baseline ready to be published

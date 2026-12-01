@@ -87,7 +87,11 @@ done
 # Resolve QSV source image
 if [ -z "$QSV_IMAGE" ]; then
   if [ "$STAGING" = true ]; then
-    QSV_IMAGE="${NAMESPACE}/qsv:staging"
+    if [ -n "$QSV_VERSION" ]; then
+      QSV_IMAGE="${NAMESPACE}/qsv:${QSV_VERSION}-staging"
+    else
+      QSV_IMAGE="${NAMESPACE}/qsv:staging"
+    fi
   elif [ -n "$QSV_VERSION" ]; then
     QSV_IMAGE="${NAMESPACE}/qsv:${QSV_VERSION}"
   else
@@ -95,33 +99,109 @@ if [ -z "$QSV_IMAGE" ]; then
   fi
 fi
 
-# 1. Build/rebuild the local native image for verification
-EXTRA_BUILD_ARGS=(--build-arg "QSV_IMAGE=${QSV_IMAGE}")
-echo "Using QSV Source Image: ${QSV_IMAGE}"
-
-
-if [ "$SKIP_VERIFICATION" = false ]; then
-  if [ "$REBUILD" = true ] || ! docker image inspect "${LOCAL_IMAGE}" >/dev/null 2>&1; then
-    echo "=== Rebuilding the local image for verification (native host platform) ==="
-    docker build --pull --no-cache "${EXTRA_BUILD_ARGS[@]}" -t "${LOCAL_IMAGE}" .
+# Helper: portable SHA-256
+calc_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
   else
-    echo "=== Ensuring the local image is built for verification (native host platform) ==="
-    docker build --pull "${EXTRA_BUILD_ARGS[@]}" -t "${LOCAL_IMAGE}" .
+    shasum -a 256 | awk '{print $1}'
+  fi
+}
+
+# Helper: select unified BuildKit builder
+select_buildx_builder() {
+  if docker info --format '{{.DriverStatus}}' 2>/dev/null | grep -q 'containerd.snapshotter'; then
+    BUILDX_BUILDER=$(docker context show 2>/dev/null || echo "default")
+  else
+    BUILDX_BUILDER="multi-builder"
+    if ! docker buildx inspect "$BUILDX_BUILDER" >/dev/null 2>&1; then
+      echo "Creating a new buildx builder '${BUILDX_BUILDER}' for multi-platform support..."
+      docker buildx create --name "$BUILDX_BUILDER" --use >/dev/null 2>&1 || true
+    fi
+    docker buildx inspect "$BUILDX_BUILDER" --bootstrap >/dev/null 2>&1 || true
+  fi
+}
+
+# Helper: verify remote image covers all requested platforms and matches BUILD_FINGERPRINT
+can_promote_image() {
+  local src_image="$1"
+  local expected_fp="$2"
+  local platforms_csv="$3"
+
+  if [ -z "$expected_fp" ] || ! command -v jq >/dev/null 2>&1; then
+    return 1
   fi
 
-  # 2. Verify image first
-  echo "=== Step 1: Verifying the image locally ==="
-  if [ -f "./verify_image.sh" ]; then
-    ./verify_image.sh
-  else
-    echo "Warning: verify_image.sh not found. Skipping verification."
+  local inspect_json
+  inspect_json=$(docker buildx imagetools inspect "$src_image" --format '{{json .Image}}' 2>/dev/null || true)
+  if [ -z "$inspect_json" ]; then
+    return 1
   fi
-  echo ""
-else
-  echo "=== Skipping local verification ==="
+
+  local plat
+  IFS=',' read -ra PLATS <<< "$platforms_csv"
+  for plat in "${PLATS[@]}"; do
+    local remote_fp
+    remote_fp=$(echo "$inspect_json" | jq -r --arg p "$plat" '
+      (.[$p].config.Labels["org.dartfx.build.fingerprint"] //
+      (if ((.os // "") + "/" + (.architecture // "")) == $p then .config.Labels["org.dartfx.build.fingerprint"] else empty end)) // empty
+    ' 2>/dev/null || true)
+    if [ "$remote_fp" != "$expected_fp" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+# Helper: resolve live HEAD commit SHAs for all git+https:// dependencies in pyproject.toml
+resolve_toolkit_refs_hash() {
+  local refs_str=""
+  local failed=false
+  while IFS= read -r spec; do
+    [ -z "$spec" ] && continue
+    local url="${spec#git+}"
+    local repo="${url%@*}"
+    local ref="${url#*@}"
+    [ "$ref" = "$url" ] && ref="HEAD"
+    local sha
+    sha=$(git ls-remote "$repo" "$ref" 2>/dev/null | awk '{print $1}' | head -n1 || true)
+    if [ -z "$sha" ]; then
+      failed=true
+      break
+    fi
+    refs_str+="${repo}@${ref}=${sha}"$'\n'
+  done < <(grep -oE 'git\+https://[^" ]+' pyproject.toml 2>/dev/null || true)
+
+  if [ "$failed" = true ] || [ -z "$refs_str" ]; then
+    # Fallback to timestamp so cache/promotion is never stale if offline
+    echo "uncached-$(date +%s)"
+  else
+    printf "%s" "$refs_str" | calc_sha256
+  fi
+}
+
+echo "Resolving live upstream Data Artifex toolkit commits..."
+TOOLKIT_REFS_HASH=$(resolve_toolkit_refs_hash)
+QSV_IMAGE_DIGEST=$(docker buildx imagetools inspect "${QSV_IMAGE}" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
+
+DOCKERFILE_SHA=$(calc_sha256 < Dockerfile)
+PYPROJECT_SHA=$(calc_sha256 < pyproject.toml)
+BUILD_FINGERPRINT=""
+if [ -n "$QSV_IMAGE_DIGEST" ] && [[ "$TOOLKIT_REFS_HASH" != uncached-* ]]; then
+  BUILD_FINGERPRINT=$(printf "base|df:%s|py:%s|tk:%s|qsv:%s" "${DOCKERFILE_SHA}" "${PYPROJECT_SHA}" "${TOOLKIT_REFS_HASH}" "${QSV_IMAGE_DIGEST}" | calc_sha256)
 fi
 
-# 3. Extract version from pyproject.toml
+EXTRA_BUILD_ARGS=(
+  --build-arg "QSV_IMAGE=${QSV_IMAGE}"
+  --build-arg "TOOLKIT_REFS_HASH=${TOOLKIT_REFS_HASH}"
+)
+[ -n "$BUILD_FINGERPRINT" ] && EXTRA_BUILD_ARGS+=(--build-arg "BUILD_FINGERPRINT=${BUILD_FINGERPRINT}")
+
+echo "Using QSV Source Image: ${QSV_IMAGE} (${QSV_IMAGE_DIGEST:-digest-unavailable})"
+echo "Toolkit Refs Hash:      ${TOOLKIT_REFS_HASH:0:16}"
+[ -n "$BUILD_FINGERPRINT" ] && echo "Build Fingerprint:      ${BUILD_FINGERPRINT:0:16}"
+
+# Extract version from pyproject.toml
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | tr -d '[:space:]')
 if [ -z "$VERSION" ]; then
   echo "Warning: Could not extract version from pyproject.toml"
@@ -138,44 +218,104 @@ if [ -n "$CUSTOM_TAG" ]; then
   TAGS+=("$CUSTOM_TAG")
 fi
 
-# 4. Prompt / instructions for authentication
+if [ "$REGISTRY" = "docker.io" ]; then
+  REMOTE_PREFIX="${NAMESPACE}/${IMAGE_NAME}"
+else
+  REMOTE_PREFIX="${REGISTRY}/${NAMESPACE}/${IMAGE_NAME}"
+fi
+
+BUILDX_TAGS=()
+for tag in "${TAGS[@]}"; do
+  BUILDX_TAGS+=("-t" "${REMOTE_PREFIX}:${tag}")
+done
+
+# 0. Instant Registry Promotion / Idempotency Check (when not forcing --rebuild/--no-cache)
+if [ "$REBUILD" = false ] && [ -n "$BUILD_FINGERPRINT" ]; then
+  PROMOTE_CANDIDATES=()
+  if [ "$STAGING" = true ]; then
+    PROMOTE_CANDIDATES=("${REMOTE_PREFIX}:${VERSION}-staging")
+  else
+    PROMOTE_CANDIDATES=("${REMOTE_PREFIX}:${VERSION}" "${REMOTE_PREFIX}:${VERSION}-staging")
+  fi
+
+  for candidate in "${PROMOTE_CANDIDATES[@]}"; do
+    if can_promote_image "$candidate" "$BUILD_FINGERPRINT" "$PLATFORM"; then
+      echo "=== Instant Registry Promotion: ${candidate} matches build fingerprint (${BUILD_FINGERPRINT:0:16}) ==="
+      for tag in "${TAGS[@]}"; do
+        echo "Target remote tag: ${REMOTE_PREFIX}:${tag}"
+      done
+      docker buildx imagetools create "${BUILDX_TAGS[@]}" "$candidate"
+
+      if [ "$SKIP_VERIFICATION" = false ]; then
+        PRIMARY_TAG="${TAGS[0]}"
+        echo "=== Verifying promoted image locally (${REMOTE_PREFIX}:${PRIMARY_TAG}) ==="
+        docker pull "${REMOTE_PREFIX}:${PRIMARY_TAG}" >/dev/null
+        docker tag "${REMOTE_PREFIX}:${PRIMARY_TAG}" "${LOCAL_IMAGE}"
+        if [ -f "./verify_image.sh" ]; then
+          ./verify_image.sh
+        else
+          echo "Warning: verify_image.sh not found. Skipping verification."
+        fi
+      fi
+
+      echo "=== Successfully promoted all tags (zero rebuild)! ==="
+      if [ "$REGISTRY" = "docker.io" ]; then
+        echo ""
+        echo "Tip: You can update your Docker Hub repository description by copying the contents of DOCKERHUB.md"
+        echo "     to the repository overview settings page at:"
+        echo "     https://hub.docker.com/r/${NAMESPACE}/${IMAGE_NAME}"
+      fi
+      exit 0
+    fi
+  done
+fi
+
+select_buildx_builder
+echo "Using BuildKit builder: ${BUILDX_BUILDER}"
+
+# 1. Build/rebuild the local native image for verification (using the unified builder)
+if [ "$SKIP_VERIFICATION" = false ]; then
+  LOCAL_BUILD_FLAGS=(--builder "${BUILDX_BUILDER}" --pull --load "${EXTRA_BUILD_ARGS[@]}" -t "${LOCAL_IMAGE}")
+  if [ "$REBUILD" = true ]; then
+    echo "=== Rebuilding the local image for verification (native host platform, --no-cache) ==="
+    LOCAL_BUILD_FLAGS+=(--no-cache)
+  else
+    echo "=== Ensuring the local image is built for verification (native host platform, cached) ==="
+  fi
+  docker buildx build "${LOCAL_BUILD_FLAGS[@]}" .
+
+  # 2. Verify image first
+  echo "=== Step 1: Verifying the image locally ==="
+  if [ -f "./verify_image.sh" ]; then
+    ./verify_image.sh
+  else
+    echo "Warning: verify_image.sh not found. Skipping verification."
+  fi
+  echo ""
+else
+  echo "=== Skipping local verification ==="
+fi
+
+# 3. Prompt / instructions for authentication
 echo "=== Step 2: Target Registry Information ==="
 echo "Preparing to push to registry: ${REGISTRY}/${NAMESPACE}"
 echo "Make sure you are logged in to the target registry."
 echo "E.g.: docker login ${REGISTRY}"
 echo ""
 
-# 5. Build and push multi-platform images using buildx
+# 4. Build and push multi-platform images using buildx
 echo "=== Step 3: Building and pushing multi-platform images ==="
-BUILDX_TAGS=()
 for tag in "${TAGS[@]}"; do
-  if [ "$REGISTRY" = "docker.io" ]; then
-    REMOTE_IMAGE="${NAMESPACE}/${IMAGE_NAME}:${tag}"
-  else
-    REMOTE_IMAGE="${REGISTRY}/${NAMESPACE}/${IMAGE_NAME}:${tag}"
-  fi
-  BUILDX_TAGS+=("-t" "${REMOTE_IMAGE}")
-  echo "Target remote tag: ${REMOTE_IMAGE}"
+  echo "Target remote tag: ${REMOTE_PREFIX}:${tag}"
 done
 
 echo "Building and pushing for platform(s): ${PLATFORM}..."
 
-# Setup builder if building for multiple platforms
-if [[ "$PLATFORM" == *","* ]]; then
-  if ! docker buildx inspect multi-builder >/dev/null 2>&1; then
-    echo "Creating a new buildx builder 'multi-builder' for multi-platform support..."
-    docker buildx create --name multi-builder --use >/dev/null 2>&1 || true
-  else
-    docker buildx use multi-builder >/dev/null 2>&1 || true
-  fi
-  docker buildx inspect --bootstrap >/dev/null 2>&1 || true
-fi
-
+MULTI_BUILD_FLAGS=(--builder "${BUILDX_BUILDER}" --platform "${PLATFORM}" "${EXTRA_BUILD_ARGS[@]}" --pull "${BUILDX_TAGS[@]}" --push)
 if [ "$REBUILD" = true ]; then
-  docker buildx build --platform "${PLATFORM}" "${EXTRA_BUILD_ARGS[@]}" --pull --no-cache "${BUILDX_TAGS[@]}" --push .
-else
-  docker buildx build --platform "${PLATFORM}" "${EXTRA_BUILD_ARGS[@]}" --pull "${BUILDX_TAGS[@]}" --push .
+  MULTI_BUILD_FLAGS+=(--no-cache)
 fi
+docker buildx build "${MULTI_BUILD_FLAGS[@]}" .
 
 echo "=== Successfully published all tags! ==="
 
