@@ -98,6 +98,9 @@ if [ -z "$QSV_IMAGE" ]; then
     QSV_IMAGE="${NAMESPACE}/qsv:latest"
   fi
 fi
+if [ -n "$QSV_VERSION" ]; then
+  export EXPECTED_QSV_VERSION="${EXPECTED_QSV_VERSION:-${QSV_VERSION}}"
+fi
 
 # Helper: portable SHA-256
 calc_sha256() {
