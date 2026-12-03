@@ -37,12 +37,15 @@ docker run --rm "${IMAGE_NAME}" qsv luau --help >/dev/null && echo "OK" || { ech
 echo "Checking Python packages..."
 PACKAGES=(
   "dartfx.utils"
+  "dartfx.cdif"
+  "dartfx.dcat"
   "dartfx.ddi"
   "dartfx.ckan"
   "dartfx.dataverse"
   "dartfx.nada"
   "dartfx.qsv"
   "dartfx.rdf"
+  "dartfx.socrata"
   "dartfx.unf"
   "psycopg"
 )
