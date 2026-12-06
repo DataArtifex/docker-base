@@ -19,9 +19,14 @@ The Docker image is built using a multi-stage `Dockerfile`:
 
 The base environment includes several key components of the Data Artifex ecosystem:
 
-### Core Toolkits & Utilities
+### Core & Specification Toolkits
 - `dartfx-utils`
-- `ddi-toolkit` (`dartfx-ddi`)
+- `crosswalk-toolkit` (`dartfx-crosswalk[all]`, CLI `dartfx-xwalk`) — Hub-and-spoke FAIR metadata crosswalks
+- `cdif-toolkit` (`dartfx-cdif`) — CDIF 2.0 profiles & models
+- `croissant-toolkit` (`dartfx-croissant`) — MLCommons Croissant utilities & validation
+- `dcat-toolkit` (`dartfx-dcat`) — W3C DCAT-3, DCAT-US, DCAT-AP, DCAT-AP HVD
+- `ddi-toolkit` (`dartfx-ddi`) — DDI-Codebook, DDI-Lifecycle, DDI-CDI
+- `fairschema-toolkit` (`dartfx-fairschema`) — FAIR Data JSON Schema
 - `qsv-toolkit` (`dartfx-qsv`)
 - `rdf-toolkit` (`dartfx-rdf`)
 - `dartfx-unf`
@@ -30,6 +35,7 @@ The base environment includes several key components of the Data Artifex ecosyst
 - `ckan-toolkit` (`dartfx-ckan`) - CKAN repository cataloguing and harvesting
 - `dataverse-toolkit` (`dartfx-dataverse`) - Dataverse repository cataloguing and harvesting
 - `nada-toolkit` (`dartfx-nada`) - NADA cataloguing and harvesting
+- `socrata-toolkit` (`dartfx-socrata`) - Socrata SODA portal cataloguing and FAIR crosswalks
 
 ### Database Adapters
 - `psycopg` (PostgreSQL adapter with binary extensions)

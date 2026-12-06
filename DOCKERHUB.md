@@ -1,11 +1,11 @@
 # dartfx/base
 
-`dartfx/base` is the official core base Docker image for the **Data Artifex** platform. It provides a secure, high-performance runtime environment with pre-installed system utilities (such as `qsv`, `curl`, and `jq`) and a synchronized Python virtual environment containing the core Data Artifex libraries (`dartfx-utils`, `ddi-toolkit`, `qsv-toolkit`, `rdf-toolkit`, `dartfx-unf`), cataloguing and harvesting toolkits (`ckan-toolkit`, `dataverse-toolkit`, `nada-toolkit`), and the `psycopg` PostgreSQL driver.
+`dartfx/base` is the official core base Docker image for the **Data Artifex** platform. It provides a secure, high-performance runtime environment with pre-installed system utilities (such as `qsv`, `curl`, and `jq`) and a synchronized Python virtual environment containing the core Data Artifex libraries (`dartfx-utils`, `crosswalk-toolkit`, `cdif-toolkit`, `croissant-toolkit`, `dcat-toolkit`, `ddi-toolkit`, `fairschema-toolkit`, `qsv-toolkit`, `rdf-toolkit`, `dartfx-unf`), cataloguing and harvesting toolkits (`ckan-toolkit`, `dataverse-toolkit`, `nada-toolkit`, `socrata-toolkit`), and the `psycopg` PostgreSQL driver.
 
 ## Key Features
 
 * **Python Virtual Environment**: Ready-to-use virtual environment located at `/opt/venv` (pre-configured in the `PATH`).
-* **Core Data Artifex, Cataloguing, & Database Packages**: Pre-installed ecosystem libraries (`dartfx-utils`, `ddi-toolkit`, `qsv-toolkit`, `rdf-toolkit`, `dartfx-unf`), cataloguing and harvesting packages (`ckan-toolkit`, `dataverse-toolkit`, `nada-toolkit`), and `psycopg[binary]`.
+* **Core Data Artifex, Crosswalk, Cataloguing, & Database Packages**: Pre-installed ecosystem libraries (`dartfx-utils`, `crosswalk-toolkit` / `dartfx-xwalk`, `cdif-toolkit`, `croissant-toolkit`, `dcat-toolkit`, `ddi-toolkit`, `fairschema-toolkit`, `qsv-toolkit`, `rdf-toolkit`, `dartfx-unf`), cataloguing and harvesting packages (`ckan-toolkit`, `dataverse-toolkit`, `nada-toolkit`, `socrata-toolkit`), and `psycopg[binary]`.
 * **System Utilities**: Full-featured, multi-architecture distribution of `qsv` (including Polars SQL engine `sqlp`, Luau scripting, format conversions `to`, and geocoding `geocode` imported from `dartfx/qsv`), plus `curl`, `jq`, and certificates.
 * **Security Defaults**:
   * Runs under a non-privileged system user: **`appuser`** (UID `10001`, GID `10001` under **`appgroup`**).
