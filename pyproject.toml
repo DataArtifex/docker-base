@@ -10,6 +10,7 @@ license = { text = "MIT" }
 dependencies = [
     "dartfx-cdif @ git+https://github.com/DataArtifex/cdif-toolkit.git@main",
     "dartfx-ckan @ git+https://github.com/DataArtifex/ckan-toolkit.git@main",
+    "dartfx-crosswalk[all] @ git+https://github.com/DataArtifex/crosswalk-toolkit.git@main",
     "dartfx-dcat @ git+https://github.com/DataArtifex/dcat-toolkit.git@main",
     "dartfx-ddi @ git+https://github.com/DataArtifex/ddi-toolkit.git@main",
     "dartfx-dataverse @ git+https://github.com/DataArtifex/dataverse-toolkit.git@main",

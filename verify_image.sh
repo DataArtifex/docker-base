@@ -38,6 +38,7 @@ echo "Checking Python packages..."
 PACKAGES=(
   "dartfx.utils"
   "dartfx.cdif"
+  "dartfx.crosswalk"
   "dartfx.dcat"
   "dartfx.ddi"
   "dartfx.ckan"
